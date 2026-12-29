@@ -3,6 +3,8 @@ import { DEFAULT_SPREADSHEET_ID } from '../types/pricing';
 
 interface SignedOutLandingProps {
   onSignIn: () => void;
+  onSwitchGoogleAccount?: () => void;
+  rememberedGoogleEmail?: string | null;
   isSigningIn: boolean;
   notice: string | null;
   outletAccountLabel?: string;
@@ -11,6 +13,8 @@ interface SignedOutLandingProps {
 
 export function SignedOutLanding({
   onSignIn,
+  onSwitchGoogleAccount,
+  rememberedGoogleEmail,
   isSigningIn,
   notice,
   outletAccountLabel,
@@ -121,6 +125,14 @@ export function SignedOutLanding({
                     <span className="font-medium text-teal-800">{outletAccountLabel}</span>
                   </div>
                 )}
+                {rememberedGoogleEmail && (
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-500">Akun Google</span>
+                    <span className="font-medium text-slate-800 truncate max-w-[200px]">
+                      {rememberedGoogleEmail}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-500">ID Spreadsheet Target</span>
                   <span className="font-mono text-slate-700 truncate max-w-[180px]" title={DEFAULT_SPREADSHEET_ID}>
@@ -180,10 +192,24 @@ export function SignedOutLanding({
                     </svg>
                   </div>
                   <span className="gsi-material-button-contents">
-                    {isSigningIn ? 'Menghubungkan…' : 'Sign in with Google'}
+                    {isSigningIn
+                      ? 'Menghubungkan…'
+                      : rememberedGoogleEmail
+                      ? 'Lanjutkan dengan Google'
+                      : 'Sign in with Google'}
                   </span>
                 </div>
               </button>
+
+              {onSwitchGoogleAccount && !isSigningIn && (
+                <button
+                  type="button"
+                  onClick={onSwitchGoogleAccount}
+                  className="w-full text-center text-xs font-medium text-slate-500 hover:text-teal-700 transition-colors"
+                >
+                  Gunakan akun Google lain
+                </button>
+              )}
 
               <div className="flex items-start gap-2 text-[11px] text-slate-500 leading-relaxed">
                 <ShieldCheck className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />

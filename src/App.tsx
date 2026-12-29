@@ -37,9 +37,12 @@ import {
 import {
   clearAccessToken,
   getAccessToken,
+  getRememberedGoogleHint,
+  getSilentAttemptPromise,
   googleSignIn,
   initAuth,
   logout,
+  trySilentGoogleAccessToken,
 } from './lib/firebaseAuth';
 import {
   SheetsApiError,
@@ -85,6 +88,9 @@ export default function App() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(true);
   const [user, setUser] = useState<User | null>(null);
+  const [googleEmail, setGoogleEmail] = useState<string | null>(() =>
+    getRememberedGoogleHint()
+  );
   const [token, setToken] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -145,17 +151,19 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Initialize Firebase auth listener
+  // Initialize Google auth listener (silently restores access token for returning Google accounts)
   useEffect(() => {
     const unsubscribe = initAuth(
-      (signedInUser, accessToken) => {
+      (signedInUser, accessToken, emailHint) => {
         setUser(signedInUser);
+        setGoogleEmail(signedInUser?.email || emailHint || null);
         setToken(accessToken);
         setNeedsAuth(false);
         setIsCheckingAuth(false);
       },
-      () => {
+      (knownEmailHint) => {
         setUser(null);
+        setGoogleEmail(knownEmailHint);
         setToken(null);
         setNeedsAuth(true);
         setIsCheckingAuth(false);
@@ -264,13 +272,29 @@ export default function App() {
             : prev;
         });
       } catch (err: any) {
-        setSyncStatus('error');
         if (err instanceof SheetsApiError && err.status === 401) {
           clearAccessToken();
+          // Try silent re-acquisition before prompting user
+          const refreshed = await trySilentGoogleAccessToken(
+            user?.email || googleEmail
+          );
+          if (refreshed) {
+            setToken(refreshed);
+            setNeedsAuth(false);
+            isSyncingRef.current = false;
+            await syncFromSheets({
+              ...options,
+              tokenOverride: refreshed,
+              outletAccountOverride: activeAccount,
+            });
+            return;
+          }
+          setSyncStatus('error');
           setSyncError({ message: err.message, isAuthError: true });
           setNeedsAuth(true);
           setAuthNotice('Sesi Google Sheets berakhir. Silakan masuk kembali untuk melanjutkan sinkronisasi.');
         } else {
+          setSyncStatus('error');
           setSyncError({
             message: err?.message || 'Gagal menyinkronkan data dari Google Sheets.',
           });
@@ -279,7 +303,7 @@ export default function App() {
         isSyncingRef.current = false;
       }
     },
-    [prefs.spreadsheetId, token, outletAccount, photoMap]
+    [prefs.spreadsheetId, token, outletAccount, photoMap, user, googleEmail]
   );
 
   const loadPhotoCatalog = useCallback(async (activeToken: string) => {
@@ -464,13 +488,21 @@ export default function App() {
     return `${prefix}login Google gagal dibuka${code ? ` (${code})` : ''}. Klik tombol di bawah untuk mencoba kembali.`;
   };
 
-  // Layer 1 dashboard login handler (triggers Google Sheets + Drive auth synchronously inside click gesture)
+  // Layer 1 dashboard login handler:
+  // 1) If Google token is already in memory -> instant sync (no popup)
+  // 2) If silent Google login is already running or account was logged in before -> wait for silent token (no popup)
+  // 3) Otherwise -> launch Google OAuth popup synchronously inside click gesture
   const handleOutletLoginSuccess = async (account: OutletAccount) => {
     const existingToken = token || getAccessToken();
+    const inFlightSilent = getSilentAttemptPromise();
+    const hasKnownGoogleAccount = Boolean(
+      existingToken || inFlightSilent || user?.email || googleEmail || getRememberedGoogleHint()
+    );
 
-    // Call googleSignIn() synchronously BEFORE any React state updates/unmount
-    // so the browser preserves the user's click gesture and allows the pop-up.
-    const signInPromise = existingToken ? null : googleSignIn();
+    // Only open popup synchronously when we know no silent session is available
+    const shouldAttemptSilentFirst = !existingToken && hasKnownGoogleAccount;
+    const signInPromise =
+      existingToken || shouldAttemptSilentFirst ? null : googleSignIn();
 
     setOutletAccount(account);
     setRawSheets({});
@@ -500,6 +532,36 @@ export default function App() {
       return;
     }
 
+    if (shouldAttemptSilentFirst) {
+      setIsCheckingAuth(false);
+      setIsLoggingIn(true);
+      setAuthNotice(null);
+      try {
+        const silentToken =
+          (await (inFlightSilent ||
+            trySilentGoogleAccessToken(user?.email || googleEmail))) || null;
+
+        if (silentToken) {
+          setToken(silentToken);
+          setNeedsAuth(false);
+          setSyncStatus('idle');
+          await syncFromSheets({
+            tokenOverride: silentToken,
+            outletAccountOverride: account,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to SignedOutLanding if silent token fails
+      } finally {
+        setIsLoggingIn(false);
+      }
+
+      setNeedsAuth(true);
+      setAuthNotice(null);
+      return;
+    }
+
     setIsCheckingAuth(false);
     setIsLoggingIn(true);
     setAuthNotice(null);
@@ -507,6 +569,7 @@ export default function App() {
       const result = await signInPromise;
       if (result) {
         setUser(result.user);
+        setGoogleEmail(result.user.email);
         setToken(result.accessToken);
         setNeedsAuth(false);
         setSyncStatus('idle');
@@ -540,14 +603,15 @@ export default function App() {
     setShowChangePassword(false);
   };
 
-  // Sign-in handler (Google Sheets + Drive OAuth)
-  const handleSignIn = async () => {
+  // Sign-in handler (Google Sheets + Drive OAuth) — runs synchronously inside click gesture
+  const handleSignIn = async (forceAccountSelect = false) => {
     setIsLoggingIn(true);
     setAuthNotice(null);
     try {
-      const result = await googleSignIn();
+      const result = await googleSignIn({ forceAccountSelect });
       if (result) {
         setUser(result.user);
+        setGoogleEmail(result.user.email);
         setToken(result.accessToken);
         setNeedsAuth(false);
         setSyncStatus('idle');
@@ -563,13 +627,11 @@ export default function App() {
     }
   };
 
-  // Sign-out handler (clears both Google OAuth and outlet dashboard session)
+  // Sign-out handler (logs out of dashboard & clears memory tokens while remembering the Google account for seamless re-login)
   const handleLogout = async () => {
-    await logout();
+    await logout({ forgetGoogleAccount: false });
     setOutletAccount(null);
-    setUser(null);
     setToken(null);
-    setNeedsAuth(true);
     setRawSheets({});
     setAllSheetTabs([]);
     setMissingTargets([]);
@@ -946,7 +1008,10 @@ export default function App() {
               Menghubungkan &amp; Memuat Data…
             </h2>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Login <strong>{outletAccount.label}</strong> berhasil. Selesaikan jendela login Google agar data outlet segera ditampilkan.
+              Login <strong>{outletAccount.label}</strong> berhasil.{' '}
+              {googleEmail
+                ? `Menghubungkan ulang akun ${googleEmail} secara otomatis…`
+                : 'Selesaikan jendela login Google agar data outlet segera ditampilkan.'}
             </p>
           </div>
           <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -961,7 +1026,11 @@ export default function App() {
   if (needsAuth) {
     return (
       <SignedOutLanding
-        onSignIn={handleSignIn}
+        onSignIn={() => void handleSignIn(false)}
+        onSwitchGoogleAccount={
+          googleEmail ? () => void handleSignIn(true) : undefined
+        }
+        rememberedGoogleEmail={googleEmail}
         isSigningIn={isLoggingIn}
         notice={authNotice}
         outletAccountLabel={outletAccount.label}
@@ -1112,8 +1181,17 @@ export default function App() {
           <div className="text-xs font-semibold text-slate-900 truncate">
             {outletAccount.label}
           </div>
-          <div className="text-[11px] text-slate-500 truncate">
-            {user?.email || user?.displayName || 'Akun Google'}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-500 truncate">
+              {user?.email || googleEmail || user?.displayName || 'Akun Google'}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleSignIn(true)}
+              className="text-[10px] font-medium text-teal-700 hover:underline whitespace-nowrap shrink-0"
+            >
+              Ganti Akun
+            </button>
           </div>
         </div>
         <button
@@ -1328,7 +1406,7 @@ export default function App() {
             isLoadingCatalog={isLoadingPhotos}
             catalogError={photoSyncError}
             onRetrySync={() => void syncProductPhotos()}
-            onReconnectGoogle={() => void handleSignIn()}
+            onReconnectGoogle={() => void handleSignIn(false)}
             onOpenPriceDetail={() => {
               setPhotoRowKey(null);
               setSelectedRowKey(photoRow.rowKey);
