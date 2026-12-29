@@ -38,11 +38,9 @@ import {
   clearAccessToken,
   getAccessToken,
   getRememberedGoogleHint,
-  getSilentAttemptPromise,
   googleSignIn,
   initAuth,
   logout,
-  trySilentGoogleAccessToken,
 } from './lib/firebaseAuth';
 import {
   SheetsApiError,
@@ -272,29 +270,13 @@ export default function App() {
             : prev;
         });
       } catch (err: any) {
+        setSyncStatus('error');
         if (err instanceof SheetsApiError && err.status === 401) {
           clearAccessToken();
-          // Try silent re-acquisition before prompting user
-          const refreshed = await trySilentGoogleAccessToken(
-            user?.email || googleEmail
-          );
-          if (refreshed) {
-            setToken(refreshed);
-            setNeedsAuth(false);
-            isSyncingRef.current = false;
-            await syncFromSheets({
-              ...options,
-              tokenOverride: refreshed,
-              outletAccountOverride: activeAccount,
-            });
-            return;
-          }
-          setSyncStatus('error');
           setSyncError({ message: err.message, isAuthError: true });
           setNeedsAuth(true);
           setAuthNotice('Sesi Google Sheets berakhir. Silakan masuk kembali untuk melanjutkan sinkronisasi.');
         } else {
-          setSyncStatus('error');
           setSyncError({
             message: err?.message || 'Gagal menyinkronkan data dari Google Sheets.',
           });
@@ -303,7 +285,7 @@ export default function App() {
         isSyncingRef.current = false;
       }
     },
-    [prefs.spreadsheetId, token, outletAccount, photoMap, user, googleEmail]
+    [prefs.spreadsheetId, token, outletAccount, photoMap]
   );
 
   const loadPhotoCatalog = useCallback(async (activeToken: string) => {
@@ -489,20 +471,14 @@ export default function App() {
   };
 
   // Layer 1 dashboard login handler:
-  // 1) If Google token is already in memory -> instant sync (no popup)
-  // 2) If silent Google login is already running or account was logged in before -> wait for silent token (no popup)
-  // 3) Otherwise -> launch Google OAuth popup synchronously inside click gesture
+  // 1) If Google token is already in memory -> instant sync (zero popup)
+  // 2) Otherwise -> open Google sign-in synchronously inside click gesture (uses login_hint if known)
   const handleOutletLoginSuccess = async (account: OutletAccount) => {
     const existingToken = token || getAccessToken();
-    const inFlightSilent = getSilentAttemptPromise();
-    const hasKnownGoogleAccount = Boolean(
-      existingToken || inFlightSilent || user?.email || googleEmail || getRememberedGoogleHint()
-    );
 
-    // Only open popup synchronously when we know no silent session is available
-    const shouldAttemptSilentFirst = !existingToken && hasKnownGoogleAccount;
-    const signInPromise =
-      existingToken || shouldAttemptSilentFirst ? null : googleSignIn();
+    // Call googleSignIn() synchronously BEFORE any async delay so the browser
+    // preserves the user's click gesture and allows the pop-up.
+    const signInPromise = existingToken ? null : googleSignIn();
 
     setOutletAccount(account);
     setRawSheets({});
@@ -529,36 +505,6 @@ export default function App() {
         tokenOverride: existingToken,
         outletAccountOverride: account,
       });
-      return;
-    }
-
-    if (shouldAttemptSilentFirst) {
-      setIsCheckingAuth(false);
-      setIsLoggingIn(true);
-      setAuthNotice(null);
-      try {
-        const silentToken =
-          (await (inFlightSilent ||
-            trySilentGoogleAccessToken(user?.email || googleEmail))) || null;
-
-        if (silentToken) {
-          setToken(silentToken);
-          setNeedsAuth(false);
-          setSyncStatus('idle');
-          await syncFromSheets({
-            tokenOverride: silentToken,
-            outletAccountOverride: account,
-          });
-          return;
-        }
-      } catch {
-        // Fall through to SignedOutLanding if silent token fails
-      } finally {
-        setIsLoggingIn(false);
-      }
-
-      setNeedsAuth(true);
-      setAuthNotice(null);
       return;
     }
 
@@ -627,11 +573,11 @@ export default function App() {
     }
   };
 
-  // Sign-out handler (logs out of dashboard & clears memory tokens while remembering the Google account for seamless re-login)
+  // Sign-out handler: logs out of dashboard while keeping the connected Google session in memory
+  // so re-logging in on this browser tab connects straight away without popping up Google again.
   const handleLogout = async () => {
     await logout({ forgetGoogleAccount: false });
     setOutletAccount(null);
-    setToken(null);
     setRawSheets({});
     setAllSheetTabs([]);
     setMissingTargets([]);
