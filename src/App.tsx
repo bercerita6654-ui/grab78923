@@ -455,7 +455,8 @@ export default function App() {
       return `${prefix}permintaan login Google sebelumnya dibatalkan. Klik tombol di bawah untuk mencoba lagi.`;
     }
     if (code === 'auth/unauthorized-domain') {
-      return `${prefix}domain aplikasi ini belum diizinkan untuk login Google (${code}). Hubungi admin untuk mengaktifkan domain.`;
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      return `${prefix}domain "${host}" belum terdaftar di Authorized domains Firebase Authentication (${code}). Tambahkan domain tersebut di Firebase Console → Authentication → Settings → Authorized domains.`;
     }
     if (code === 'auth/network-request-failed') {
       return `${prefix}koneksi terputus saat membuka login Google. Periksa jaringan lalu coba lagi.`;
@@ -932,6 +933,30 @@ export default function App() {
     );
   }
 
+  // Layer 2 gate: smooth loading animation immediately after dashboard login while Google connects
+  if (needsAuth && isLoggingIn && !authNotice) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-2xl px-8 py-10 max-w-sm w-full text-center space-y-4 shadow-sm">
+          <div className="w-12 h-12 rounded-full bg-teal-50 border border-teal-100 flex items-center justify-center mx-auto">
+            <RefreshCw className="w-6 h-6 animate-spin text-teal-700" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-slate-900">
+              Menghubungkan &amp; Memuat Data…
+            </h2>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Login <strong>{outletAccount.label}</strong> berhasil. Selesaikan jendela login Google agar data outlet segera ditampilkan.
+            </p>
+          </div>
+          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+            <div className="h-full w-2/5 bg-teal-600 rounded-full animate-pulse mx-auto" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // Layer 2 gate: Google Sheets OAuth
   if (needsAuth) {
     return (
@@ -957,7 +982,10 @@ export default function App() {
         }
       : activeView;
 
-  const isLoadingInitial = syncStatus === 'syncing' && outletTitles.length === 0;
+  const isLoadingInitial =
+    outletTitles.length === 0 &&
+    !syncError &&
+    (syncStatus === 'idle' || syncStatus === 'syncing');
   const displayIntervalLabel =
     prefs.autoSyncIntervalSec === 0
       ? 'Manual'

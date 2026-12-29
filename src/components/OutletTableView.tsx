@@ -697,13 +697,64 @@ export function OutletTableView({
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {isLoading ? (
-                Array.from({ length: 8 }).map((_, idx) => (
-                  <tr key={idx} className="h-11">
-                    <td colSpan={12} className="px-4 py-2">
-                      <div className="h-4 bg-slate-100 rounded animate-pulse w-full" />
+                <>
+                  <tr>
+                    <td colSpan={12} className="px-4 py-6 text-center bg-teal-50/40 border-b border-teal-100/70">
+                      <div className="inline-flex items-center gap-2.5 text-teal-800">
+                        <Loader2 className="w-4 h-4 animate-spin text-teal-700 shrink-0" />
+                        <span className="text-xs font-medium">
+                          Memuat data produk dari sheet {sheetTitle}…
+                        </span>
+                      </div>
                     </td>
                   </tr>
-                ))
+                  {Array.from({ length: 8 }).map((_, idx) => (
+                    <tr key={idx} className="h-14 animate-pulse">
+                      <td className="px-3 py-2 text-center">
+                        <div className="w-4 h-4 bg-slate-200/80 rounded mx-auto" />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="h-3.5 w-16 bg-slate-200/80 rounded" />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-10 h-10 bg-slate-200/80 rounded-md shrink-0" />
+                          <div className="flex-1 space-y-1.5">
+                            <div className="h-3.5 bg-slate-200/80 rounded w-3/4" />
+                            <div className="h-2.5 bg-slate-100 rounded w-1/2" />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="h-3.5 w-10 bg-slate-100 rounded mx-auto" />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="h-3.5 w-16 bg-slate-200/70 rounded ml-auto" />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="h-3.5 w-16 bg-slate-100 rounded ml-auto" />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="h-3.5 w-16 bg-slate-100 rounded ml-auto" />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="h-3.5 w-16 bg-slate-100 rounded ml-auto" />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="h-3.5 w-10 bg-slate-100 rounded ml-auto" />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="h-4 w-20 bg-teal-100/80 rounded ml-auto" />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="h-3.5 w-12 bg-slate-100 rounded ml-auto" />
+                      </td>
+                      <td className="px-4 py-2">
+                        <div className="h-3.5 w-16 bg-slate-100 rounded" />
+                      </td>
+                    </tr>
+                  ))}
+                </>
               ) : filteredRows.length === 0 ? (
                 <tr>
                   <td colSpan={12} className="py-14 px-6 text-center">
