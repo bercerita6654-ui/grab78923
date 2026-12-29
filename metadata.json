@@ -1,0 +1,6 @@
+{
+  "name": "HargaOutlet — Penentuan Harga Jual Multi-Outlet",
+  "description": "Aplikasi web untuk menghitung dan menentukan harga jual produk di outlet Pusat, TRK, dan SDK dengan sinkronisasi otomatis Google Sheets API.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
