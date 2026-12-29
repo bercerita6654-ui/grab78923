@@ -442,8 +442,35 @@ export default function App() {
     };
   }, [outletAccount, needsAuth, token, prefs.autoSyncIntervalSec, syncFromSheets]);
 
-  // Layer 1 dashboard login handler (automatically triggers Google Sheets auth + sync in one step)
+  const formatGoogleAuthError = (err: any, afterDashboardLogin: boolean): string => {
+    const code = typeof err?.code === 'string' ? err.code : '';
+    const prefix = afterDashboardLogin ? 'Login dashboard berhasil, namun ' : '';
+    if (code === 'auth/popup-closed-by-user') {
+      return `${prefix}jendela login Google ditutup sebelum selesai. Klik tombol di bawah untuk melanjutkan.`;
+    }
+    if (code === 'auth/popup-blocked') {
+      return `${prefix}browser memblokir jendela pop-up Google. Izinkan pop-up pada browser lalu klik tombol di bawah.`;
+    }
+    if (code === 'auth/cancelled-popup-request') {
+      return `${prefix}permintaan login Google sebelumnya dibatalkan. Klik tombol di bawah untuk mencoba lagi.`;
+    }
+    if (code === 'auth/unauthorized-domain') {
+      return `${prefix}domain aplikasi ini belum diizinkan untuk login Google (${code}). Hubungi admin untuk mengaktifkan domain.`;
+    }
+    if (code === 'auth/network-request-failed') {
+      return `${prefix}koneksi terputus saat membuka login Google. Periksa jaringan lalu coba lagi.`;
+    }
+    return `${prefix}login Google gagal dibuka${code ? ` (${code})` : ''}. Klik tombol di bawah untuk mencoba kembali.`;
+  };
+
+  // Layer 1 dashboard login handler (triggers Google Sheets + Drive auth synchronously inside click gesture)
   const handleOutletLoginSuccess = async (account: OutletAccount) => {
+    const existingToken = token || getAccessToken();
+
+    // Call googleSignIn() synchronously BEFORE any React state updates/unmount
+    // so the browser preserves the user's click gesture and allows the pop-up.
+    const signInPromise = existingToken ? null : googleSignIn();
+
     setOutletAccount(account);
     setRawSheets({});
     setAllSheetTabs([]);
@@ -462,7 +489,6 @@ export default function App() {
       sheetTitle: account.allowedSheetName || 'Pusat',
     });
 
-    const existingToken = token || getAccessToken();
     if (existingToken) {
       setIsCheckingAuth(false);
       setNeedsAuth(false);
@@ -473,12 +499,11 @@ export default function App() {
       return;
     }
 
-    // Automatically open Google OAuth popup so user doesn't have to click twice
     setIsCheckingAuth(false);
     setIsLoggingIn(true);
     setAuthNotice(null);
     try {
-      const result = await googleSignIn();
+      const result = await signInPromise;
       if (result) {
         setUser(result.user);
         setToken(result.accessToken);
@@ -491,11 +516,7 @@ export default function App() {
       }
     } catch (err: any) {
       setNeedsAuth(true);
-      setAuthNotice(
-        err?.code === 'auth/popup-closed-by-user'
-          ? 'Login dashboard berhasil, namun jendela Google ditutup. Klik tombol di bawah untuk melanjutkan sinkronisasi.'
-          : 'Login dashboard berhasil, namun pop-up Google diblokir atau gagal dibuka. Klik tombol di bawah untuk menghubungkan Google Sheets.'
-      );
+      setAuthNotice(formatGoogleAuthError(err, true));
     } finally {
       setIsLoggingIn(false);
     }
@@ -518,7 +539,7 @@ export default function App() {
     setShowChangePassword(false);
   };
 
-  // Sign-in handler (Google Sheets OAuth)
+  // Sign-in handler (Google Sheets + Drive OAuth)
   const handleSignIn = async () => {
     setIsLoggingIn(true);
     setAuthNotice(null);
@@ -535,11 +556,7 @@ export default function App() {
         });
       }
     } catch (err: any) {
-      setAuthNotice(
-        err?.code === 'auth/popup-closed-by-user'
-          ? 'Login dibatalkan. Silakan coba lagi untuk menghubungkan Google Sheets.'
-          : 'Login gagal atau pop-up diblokir browser. Izinkan pop-up lalu coba kembali.'
-      );
+      setAuthNotice(formatGoogleAuthError(err, false));
     } finally {
       setIsLoggingIn(false);
     }

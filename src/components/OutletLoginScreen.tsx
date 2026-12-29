@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Lock, Store, ArrowRight } from 'lucide-react';
 import {
   OUTLET_ACCOUNT_LIST,
-  verifyOutletCredentials,
+  verifyOutletCredentialsSync,
   type OutletAccount,
 } from '../lib/outletAuth';
 
@@ -44,7 +44,7 @@ export function OutletLoginScreen({ onLoginSuccess }: OutletLoginScreenProps) {
     passwordInputRef.current?.focus();
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (cooldownSec > 0) return;
 
@@ -57,33 +57,34 @@ export function OutletLoginScreen({ onLoginSuccess }: OutletLoginScreenProps) {
       return;
     }
 
-    setIsSubmitting(true);
     setError(null);
-    try {
-      const account = await verifyOutletCredentials(username, password);
-      if (!account) {
-        const nextAttempts = failedAttempts + 1;
-        setFailedAttempts(nextAttempts);
-        if (nextAttempts >= MAX_ATTEMPTS) {
-          setLockoutUntil(Date.now() + LOCKOUT_MS);
-          setFailedAttempts(0);
-          setError('Terlalu banyak percobaan gagal. Silakan tunggu 15 detik sebelum mencoba lagi.');
-        } else {
-          setError('Nama user atau password tidak sesuai.');
-        }
-        setPassword('');
-        return;
+    // Verify synchronously so the browser preserves the click gesture when opening the Google popup
+    const account = verifyOutletCredentialsSync(username, password);
+    if (!account) {
+      const nextAttempts = failedAttempts + 1;
+      setFailedAttempts(nextAttempts);
+      if (nextAttempts >= MAX_ATTEMPTS) {
+        setLockoutUntil(Date.now() + LOCKOUT_MS);
+        setFailedAttempts(0);
+        setError('Terlalu banyak percobaan gagal. Silakan tunggu 15 detik sebelum mencoba lagi.');
+      } else {
+        setError('Nama user atau password tidak sesuai.');
       }
-
-      setFailedAttempts(0);
-      setLockoutUntil(0);
       setPassword('');
-      await onLoginSuccess(account);
-    } catch {
-      setError('Terjadi kendala saat memverifikasi akun. Silakan coba lagi.');
-    } finally {
-      setIsSubmitting(false);
+      return;
     }
+
+    setFailedAttempts(0);
+    setLockoutUntil(0);
+    setPassword('');
+    setIsSubmitting(true);
+    Promise.resolve(onLoginSuccess(account))
+      .catch(() => {
+        setError('Terjadi kendala saat menghubungkan akun. Silakan coba lagi.');
+      })
+      .finally(() => {
+        setIsSubmitting(false);
+      });
   };
 
   return (

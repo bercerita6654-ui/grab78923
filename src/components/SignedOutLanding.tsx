@@ -133,7 +133,7 @@ export function SignedOutLanding({
                 </div>
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-500">Layanan Terhubung</span>
-                  <span className="font-medium text-slate-900">Google Sheets</span>
+                  <span className="font-medium text-slate-900">Google Sheets &amp; Drive</span>
                 </div>
               </div>
 
